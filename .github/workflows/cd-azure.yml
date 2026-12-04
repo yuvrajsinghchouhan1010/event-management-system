@@ -1,0 +1,53 @@
+name: CD - Deploy to Azure App Service
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-and-deploy:
+    name: Build Full-Stack & Deploy to Azure
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build React frontend
+        working-directory: web
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Copy React build into API wwwroot
+        run: |
+          mkdir -p api/EventManagement.Api/wwwroot
+          cp -r web/dist/* api/EventManagement.Api/wwwroot/
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore & Test API before publish
+        run: |
+          dotnet restore api/EventManagement.sln
+          dotnet test api/EventManagement.sln --configuration Release
+
+      - name: Publish ASP.NET Core API
+        run: |
+          dotnet publish api/EventManagement.Api/EventManagement.Api.csproj \
+            --configuration Release \
+            --output ./publish
+
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: ./publish
